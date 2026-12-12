@@ -9,7 +9,7 @@
     "supabase": "supabase"
   },
   "devDependencies": {
-    "deno": "2.9.6",
+    "deno": "2.9.9",
     "supabase": "2.122.0"
   }
 }
