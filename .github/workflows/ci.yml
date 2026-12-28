@@ -1,5 +1,6 @@
 # CI do BipCheck: roda a pirâmide de testes inteira em todo PR e push na main.
 # Actions fixadas pelo hash do commit (a tag pode ser trocada; o hash não). O Dependabot atualiza os hashes.
+# Em PR, cada parte só roda se o PR puder quebrá-la (job "changes"). Na main roda sempre tudo.
 # Os notebooks da equipe rodam só estáticos e unitários; a integração (Supabase local, Docker) roda aqui.
 name: CI
 
@@ -30,8 +31,27 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  changes:
+    name: O que este PR pode quebrar
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+      functions: ${{ steps.filter.outputs.functions }}
+      firmware: ${{ steps.filter.outputs.firmware }}
+      integration: ${{ steps.filter.outputs.integration }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/scripts/changed-parts.sh >> "$GITHUB_OUTPUT"
+
   app:
     name: App (estáticos + unitários + build)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -58,6 +78,8 @@ jobs:
 
   functions:
     name: Edge Functions (estáticos + unitários)
+    needs: changes
+    if: needs.changes.outputs.functions == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -72,6 +94,8 @@ jobs:
 
   firmware:
     name: Firmware (estáticos + unitários + build)
+    needs: changes
+    if: needs.changes.outputs.firmware == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -94,7 +118,9 @@ jobs:
 
   integration:
     name: Integração (Supabase local)
-    needs: [app, functions]
+    needs: [changes, app, functions]
+    # app ou functions podem ter sido pulados de propósito; só não roda se algum falhou
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.integration == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
