@@ -28,6 +28,32 @@ Modelo:
 
 ---
 
+## 2026-12-28: Contagem de alunos, fila offline mais segura e conexão sempre pronta
+**Autor:** Pedro · **PR:** #27 · **Área:** App, Firmware, Banco, CI
+
+Revisão do projeto seguindo a regra "medir antes de otimizar": primeiro os erros que mostravam ou perdiam informação, depois o que estava fora da meta.
+
+### Corrigido
+- **Contador da tela de embarques:** contava embarques, não alunos. Quem embarcava na ida e na volta aparecia duas vezes em "alunos embarcaram hoje". Agora cada aluno conta uma vez; a lista continua com todos os embarques.
+- **Fila offline do leitor:** uma leitura guardada era apagada se, no reenvio, o leitor estivesse sem van (409) ou com o token recusado (401). Agora continua guardada e é reenviada depois do conserto (ver a atualização na decisão 0002).
+- **Empresa sem dono:** adicionar o próprio e-mail como motorista rebaixava o dono, sem volta pelo app. `add_company_member` agora recusa mudar o próprio papel (erro `BC001`).
+
+### Alterado
+- **Conexão HTTPS do leitor:** aquecida de novo quando o Wi-Fi volta e a cada 25 s com o leitor parado. O intervalo é menor que os ~40 s cogitados porque, no teste de 12/11, a conexão já estava fechada depois de 30 s. Custo: até ~104 mil chamadas da Edge Function por mês por leitor ligado 24 h.
+- **Tela de Alunos:** de 74,3 kB para 19,3 kB (de 22,0 para 6,7 kB comprimida), trocando o `zod` completo pelo `zod/mini`.
+- **CI:** em PR, só rodam as partes que ele pode quebrar (PR só de documentação roda apenas o gitleaks). Na `main` roda tudo.
+
+### Segurança
+- **Vite 8.3.5 → 8.3.8 e `parse5`:** corrigem um alerta crítico (servidor de desenvolvimento exposto na rede, que é como usamos com `npm run dev -- --host`) e um alto. O `npm audit` da CI já falhava por causa deles.
+
+### Descartado
+- Validar o UID só com regex, sem Zod: a tela ficaria com 8,5 kB, mas fugiria da regra de validar toda entrada com Zod.
+
+### Pendente
+- Gravar o firmware no ESP32 e fazer o roteiro de hardware, incluindo os itens 14 a 17 (novos). Os ganhos de tempo do leitor ainda **não foram medidos**.
+- Aplicar a migração `20261228120000_prevent_self_demotion.sql` no Supabase remoto, com aprovação.
+- Separar ida e volta (conceito de viagem) continua fora da v1.
+
 ## 2026-11-12: Redesenho do app pensando primeiro no celular
 **Autor:** Pedro · **PR:** #14 · **Área:** App
 
