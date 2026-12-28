@@ -18,12 +18,19 @@ void ApiClient::prepareRequest() {
   http_.addHeader("x-region", FUNCTION_REGION);
 }
 
-void ApiClient::warmUp() {
+int ApiClient::warmUp(bool newConnection) {
+  if (newConnection) {
+    client_.stop();
+  }
   const uint32_t startedAt = millis();
   prepareRequest();
   const int status = http_.GET();
+  if (status > 0) {
+    http_.getString();  // consome a resposta para a conexão poder ser reaproveitada
+  }
   http_.end();
   Serial.printf("Conexão aquecida: HTTP %d | %lu ms\n", status, static_cast<unsigned long>(millis() - startedAt));
+  return status;
 }
 
 int ApiClient::postBoarding(const std::string& uid, uint32_t readAtEpoch) {

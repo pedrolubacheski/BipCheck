@@ -5,6 +5,7 @@
 
 #include "beep_sequencer.h"
 #include "card_debouncer.h"
+#include "connection_keeper.h"
 #include "feedback.h"
 #include "offline_queue.h"
 #include "payload.h"
@@ -101,6 +102,68 @@ void test_sem_rede_e_com_a_fila_cheia_da_tres_bips_de_erro() {
 
 void test_leitura_recusada_da_tres_bips_de_erro() {
   TEST_ASSERT_EQUAL_UINT8(3, beepFor(feedbackForRead(SendOutcome::Rejected, false)).count);
+}
+
+// ---------- Reenvio da fila offline ----------
+
+void test_reenvio_entregue_ou_recusado_de_vez_sai_da_fila() {
+  const int statuses[] = {200, 400, 404, 422};
+  for (int status : statuses) {
+    TEST_ASSERT_TRUE(decideResend(status) == ResendDecision::Remove);
+  }
+}
+
+void test_reenvio_com_falha_passageira_tenta_de_novo_logo() {
+  const int statuses[] = {-1, -11, 429, 500, 503};
+  for (int status : statuses) {
+    TEST_ASSERT_TRUE(decideResend(status) == ResendDecision::RetrySoon);
+  }
+}
+
+void test_leitor_sem_van_ou_com_token_recusado_nao_perde_a_leitura_guardada() {
+  TEST_ASSERT_TRUE(decideResend(401) == ResendDecision::RetryLater);
+  TEST_ASSERT_TRUE(decideResend(409) == ResendDecision::RetryLater);
+}
+
+// ---------- Conexão HTTPS ----------
+
+void test_aquece_a_conexao_uma_vez_quando_o_wifi_conecta() {
+  ConnectionKeeper keeper(25000);
+  TEST_ASSERT_TRUE(keeper.next(false, 0) == WarmUp::None);
+  TEST_ASSERT_TRUE(keeper.next(true, 1000) == WarmUp::NewConnection);
+  keeper.onRequest(true, 1500);
+  TEST_ASSERT_TRUE(keeper.next(true, 2500) == WarmUp::None);
+}
+
+void test_aquece_de_novo_depois_que_o_wifi_cai_e_volta() {
+  ConnectionKeeper keeper(25000);
+  keeper.next(true, 0);
+  keeper.onRequest(true, 500);
+  keeper.next(false, 5000);
+  TEST_ASSERT_TRUE(keeper.next(true, 6000) == WarmUp::NewConnection);
+}
+
+void test_mantem_a_conexao_aberta_com_o_leitor_parado() {
+  ConnectionKeeper keeper(25000);
+  keeper.next(true, 0);
+  keeper.onRequest(true, 1000);
+  TEST_ASSERT_TRUE(keeper.next(true, 25999) == WarmUp::None);
+  TEST_ASSERT_TRUE(keeper.next(true, 26000) == WarmUp::KeepAlive);
+}
+
+void test_embarque_enviado_logo_apos_reconectar_dispensa_o_aquecimento() {
+  ConnectionKeeper keeper(25000);
+  keeper.next(false, 0);
+  keeper.onRequest(true, 1000);
+  TEST_ASSERT_TRUE(keeper.next(true, 2000) == WarmUp::None);
+}
+
+void test_aquecimento_que_falhou_espera_antes_de_tentar_de_novo() {
+  ConnectionKeeper keeper(25000);
+  keeper.next(true, 0);
+  keeper.onRequest(false, 5000);
+  TEST_ASSERT_TRUE(keeper.next(true, 6000) == WarmUp::None);
+  TEST_ASSERT_TRUE(keeper.next(true, 30000) == WarmUp::KeepAlive);
 }
 
 // ---------- Fila offline ----------
@@ -249,6 +312,14 @@ int main() {
   RUN_TEST(test_leitura_guardada_sem_rede_da_dois_bips_longos);
   RUN_TEST(test_sem_rede_e_com_a_fila_cheia_da_tres_bips_de_erro);
   RUN_TEST(test_leitura_recusada_da_tres_bips_de_erro);
+  RUN_TEST(test_reenvio_entregue_ou_recusado_de_vez_sai_da_fila);
+  RUN_TEST(test_reenvio_com_falha_passageira_tenta_de_novo_logo);
+  RUN_TEST(test_leitor_sem_van_ou_com_token_recusado_nao_perde_a_leitura_guardada);
+  RUN_TEST(test_aquece_a_conexao_uma_vez_quando_o_wifi_conecta);
+  RUN_TEST(test_aquece_de_novo_depois_que_o_wifi_cai_e_volta);
+  RUN_TEST(test_mantem_a_conexao_aberta_com_o_leitor_parado);
+  RUN_TEST(test_embarque_enviado_logo_apos_reconectar_dispensa_o_aquecimento);
+  RUN_TEST(test_aquecimento_que_falhou_espera_antes_de_tentar_de_novo);
   RUN_TEST(test_fila_devolve_as_leituras_na_ordem_em_que_chegaram);
   RUN_TEST(test_fila_cheia_recusa_a_leitura_nova_e_mantem_as_antigas);
   RUN_TEST(test_fila_recusa_uid_que_nao_e_hexadecimal);

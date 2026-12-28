@@ -11,6 +11,7 @@ import { SelectField } from '@/shared/components/SelectField.tsx';
 import { formatLongDate, formatTime } from '@/shared/dates.ts';
 import { useAsyncData } from '@/shared/hooks/useAsyncData.ts';
 import { useOnline } from '@/shared/hooks/useOnline.ts';
+import { countStudents } from './boardingList.ts';
 import { BoardingList } from './components/BoardingList.tsx';
 import { useVanBoardings } from './hooks/useVanBoardings.ts';
 
@@ -22,7 +23,7 @@ function VanBoardings({ vanId }: { vanId: string }) {
   const online = useOnline();
   const firstLoad = loading && boardings.length === 0;
   const live = connected === true && online;
-  const count = boardings.length;
+  const count = countStudents(boardings);
 
   return (
     <>

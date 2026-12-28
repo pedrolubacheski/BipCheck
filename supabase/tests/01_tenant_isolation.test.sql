@@ -1,7 +1,7 @@
 -- Isolamento entre empresas e permissões por papel (dono x motorista)
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(16);
 
 -- Helpers só deste teste (pg_temp some no fim da sessão)
 create function pg_temp.login_as(p_user uuid) returns void language plpgsql as $$
@@ -65,6 +65,14 @@ select lives_ok(
 select is_empty(
   $$delete from public.company_members where user_id = 'a0000000-0000-0000-0000-000000000001' returning id$$,
   'dono não consegue remover a si mesmo'
+);
+select throws_ok(
+  $$select public.add_company_member('a1000000-0000-0000-0000-000000000000', 'Dono.A@teste.local', 'driver')$$,
+  'BC001', null, 'dono não consegue rebaixar a si mesmo (a empresa ficaria sem dono)'
+);
+select lives_ok(
+  $$select public.add_company_member('a1000000-0000-0000-0000-000000000000', 'motorista.a@teste.local', 'driver')$$,
+  'dono continua podendo adicionar outras pessoas'
 );
 select pg_temp.logout();
 

@@ -144,7 +144,7 @@ docs/
 - ✅ Reconstrução mergeada na `main` (PR #3).
 - ✅ **Fila offline do leitor (10/11/2026, PR #12):** na `main`, com a migração `read_at` aplicada no Supabase remoto e a Edge Function publicada. Feita para o requisito de decisão local do trabalho final de IoT (entrega até 23/11/2026).
 - ✅ **Fila offline testada no ESP32 (12/11/2026):** roteiro de hardware feito, menos os itens 6 e 7. Sem rede, o leitor guarda as leituras, elas sobrevivem a um desligamento, são reenviadas sozinhas quando a rede volta e o embarque fica com o horário do toque. Toque repetido e rajada de cartões também ok.
-- ⚠️ **Tempo do bip até o registro:** abaixo de 1 s com a conexão aberta (530 a 890 ms), mas de 1 a 1,5 s na primeira leitura depois de o leitor ficar parado e ~5 s logo depois de o Wi-Fi voltar. Manter a conexão aberta enquanto o leitor está parado ainda está em decisão.
+- ⚠️ **Tempo do bip até o registro:** abaixo de 1 s com a conexão aberta (530 a 890 ms), mas de 1 a 1,5 s na primeira leitura depois de o leitor ficar parado e ~5 s logo depois de o Wi-Fi voltar. Em 28/12/2026 o firmware passou a aquecer a conexão ao reconectar e a cada 25 s com o leitor parado; **falta medir no ESP32** (itens 14 e 15 do roteiro de hardware).
 - ⏳ Falta no roteiro de hardware: itens 6 (token trocado) e 7 (leitor sem van).
 - ⚠️ A senha do Wi-Fi e o `device_token` do protótipo aparecem no histórico do Git. Ambos deixam de valer: o Wi-Fi era só de teste e o token antigo some com o esquema do protótipo.
 
@@ -347,7 +347,7 @@ Se um dia o SaaS precisar de **backend próprio** (ex.: NestJS) para regras comp
 ### 7.4 Testes
 **Pirâmide de testes**, de baixo para cima: estáticos → unitários → integração → E2E. Testar mais onde o erro custa mais caro: no BipCheck, o banco (RLS e RPC) vem primeiro.
 
-**Onde roda:** tudo roda na **CI (GitHub Actions)** em todo PR e push na `main`. Os notebooks da equipe não rodam Docker, então:
+**Onde roda:** na **CI (GitHub Actions)**. Push na `main` roda tudo; em PR, só as partes que ele pode quebrar (`.github/scripts/changed-parts.sh`; o gitleaks roda sempre). Os notebooks da equipe não rodam Docker, então:
 - **Localmente:** estáticos e unitários (rápidos, sem Docker).
 - **Só na CI:** integração, que precisa do Supabase local (`supabase start`, com Docker, que o runner do GitHub já tem).
 - **Nunca** testar contra o banco de produção, e não existe projeto Supabase separado para testes.

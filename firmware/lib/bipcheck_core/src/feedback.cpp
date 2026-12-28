@@ -13,6 +13,13 @@ SendOutcome classifySend(int httpStatus) {
   return SendOutcome::Rejected;
 }
 
+ResendDecision decideResend(int httpStatus) {
+  if (httpStatus == 401 || httpStatus == 409) {
+    return ResendDecision::RetryLater;
+  }
+  return classifySend(httpStatus) == SendOutcome::Retry ? ResendDecision::RetrySoon : ResendDecision::Remove;
+}
+
 Feedback feedbackForRead(SendOutcome outcome, bool storedOffline) {
   switch (outcome) {
     case SendOutcome::Delivered:
