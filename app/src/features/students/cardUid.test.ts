@@ -1,3 +1,4 @@
+import { toUserMessage } from '@/shared/errors.ts';
 import { normalizeCardUid } from './cardUid.ts';
 
 describe('normalizeCardUid', () => {
@@ -19,5 +20,16 @@ describe('normalizeCardUid', () => {
     expect(() => normalizeCardUid('A1B2C3ZZ')).toThrow(
       'O UID deve ter de 8 a 20 dígitos hexadecimais.',
     );
+  });
+
+  it('explica o UID inválido em português na tela', () => {
+    let message = '';
+    try {
+      normalizeCardUid('A1B2');
+    } catch (error) {
+      message = toUserMessage(error);
+    }
+
+    expect(message).toBe('O UID deve ter de 8 a 20 dígitos hexadecimais.');
   });
 });
