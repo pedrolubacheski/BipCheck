@@ -33,6 +33,15 @@ enum class SendOutcome {
 // httpStatus < 0 = falha de rede (não houve resposta)
 SendOutcome classifySend(int httpStatus);
 
+// O que fazer com uma leitura da fila offline depois de tentar reenviar
+enum class ResendDecision {
+  Remove,      // entregue, ou recusada por um motivo que não muda (ex.: cartão não cadastrado)
+  RetrySoon,   // falha passageira (rede, servidor fora, limite de requisições)
+  RetryLater,  // leitor sem van (409) ou token recusado (401): alguém conserta, a leitura não pode se perder
+};
+
+ResendDecision decideResend(int httpStatus);
+
 // Bip de uma leitura feita agora. storedOffline só importa quando o envio deve ser repetido:
 // diz se a leitura coube na fila offline.
 Feedback feedbackForRead(SendOutcome outcome, bool storedOffline);

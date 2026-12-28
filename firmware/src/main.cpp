@@ -19,6 +19,7 @@
 #include "card_debouncer.h"
 #include "card_reader.h"
 #include "config.h"
+#include "connection_keeper.h"
 #include "feedback.h"
 #include "offline_queue.h"
 #include "offline_store.h"
@@ -42,7 +43,10 @@ bipcheck::CardDebouncer debouncer(SAME_CARD_DEBOUNCE_MS);
 // Usados só pela tarefa de rede
 bipcheck::OfflineQueue offlineQueue(OFFLINE_QUEUE_CAPACITY);
 OfflineStore offlineStore;
+bipcheck::ConnectionKeeper connectionKeeper(KEEP_ALIVE_INTERVAL_MS);
 uint32_t lastPostAtMs = 0;
+uint32_t lastResendAtMs = 0;
+uint32_t resendWaitMs = OFFLINE_RESEND_INTERVAL_MS;
 
 // Motivo do último reinício, para diagnosticar reinícios sozinhos
 const char* resetReason() {
@@ -63,6 +67,7 @@ const char* resetReason() {
 int postBoarding(const std::string& uid, uint32_t readAtEpoch = 0) {
   const int status = api.postBoarding(uid, readAtEpoch);
   lastPostAtMs = millis();
+  connectionKeeper.onRequest(status > 0, lastPostAtMs);
   return status;
 }
 
@@ -71,6 +76,10 @@ bipcheck::Feedback handleRead(const CardRead& card) {
   // Sem Wi-Fi nem tenta enviar: a decisão é imediata, sem esperar a rede
   const int status = wifiIsConnected() ? postBoarding(card.uid) : -1;
   const bipcheck::SendOutcome outcome = bipcheck::classifySend(status);
+
+  if (outcome == bipcheck::SendOutcome::Delivered) {
+    resendWaitMs = OFFLINE_RESEND_INTERVAL_MS;  // leitor aceito: o que estava parado na fila pode ir
+  }
 
   bool stored = false;
   if (outcome == bipcheck::SendOutcome::Retry) {
@@ -86,22 +95,44 @@ bipcheck::Feedback handleRead(const CardRead& card) {
   return bipcheck::feedbackForRead(outcome, stored);
 }
 
-// Reenvia a leitura mais antiga da fila offline. true = saiu da fila (entregue ou recusada de vez).
-bool resendOldest() {
+// Tenta reenviar a leitura mais antiga da fila offline. Devolve quanto esperar até a próxima tentativa.
+uint32_t resendOldest() {
   if (!wifiIsConnected()) {
     wifiRetry();
-    return false;
+    return OFFLINE_RETRY_INTERVAL_MS;
   }
   const bipcheck::PendingBoarding& pending = offlineQueue.front();
   const int status = postBoarding(pending.uid, pending.readAtEpoch);
-  if (bipcheck::classifySend(status) == bipcheck::SendOutcome::Retry) {
-    return false;
+  switch (bipcheck::decideResend(status)) {
+    case bipcheck::ResendDecision::RetrySoon:
+      return OFFLINE_RETRY_INTERVAL_MS;
+    case bipcheck::ResendDecision::RetryLater:
+      Serial.printf("Leitor sem van ou token recusado: HTTP %d (%u leitura(s) guardada(s))\n", status,
+                    static_cast<unsigned>(offlineQueue.size()));
+      return OFFLINE_BLOCKED_INTERVAL_MS;
+    case bipcheck::ResendDecision::Remove:
+    default:
+      break;
   }
   offlineQueue.pop();
   offlineStore.save(offlineQueue);
   Serial.printf("Leitura offline reenviada: HTTP %d (%u na fila)\n", status,
                 static_cast<unsigned>(offlineQueue.size()));
-  return true;
+  return OFFLINE_RESEND_INTERVAL_MS;
+}
+
+// Mantém a conexão HTTPS pronta para o próximo aluno
+void keepConnectionReady() {
+  const bipcheck::WarmUp warmUp = connectionKeeper.next(wifiIsConnected(), millis());
+  if (warmUp == bipcheck::WarmUp::None) {
+    return;
+  }
+  const bool newConnection = warmUp == bipcheck::WarmUp::NewConnection;
+  if (newConnection) {
+    resendWaitMs = OFFLINE_RESEND_INTERVAL_MS;  // a rede voltou: não espera o resto do intervalo
+  }
+  const int status = api.warmUp(newConnection);
+  connectionKeeper.onRequest(status > 0, millis());
 }
 
 void networkTask(void*) {
@@ -111,25 +142,24 @@ void networkTask(void*) {
   }
 
   wifiBegin();
-  bool warmedUp = false;
-  uint32_t resendWaitMs = OFFLINE_RESEND_INTERVAL_MS;
 
   CardRead card;
   for (;;) {
-    // Com a fila offline vazia, dorme até chegar um cartão; com leituras pendentes, acorda para reenviar
-    const TickType_t wait = offlineQueue.empty() ? pdMS_TO_TICKS(1000) : pdMS_TO_TICKS(resendWaitMs);
+    // Dorme até chegar um cartão; com leituras pendentes, acorda mais vezes para reenviar
+    const TickType_t wait = pdMS_TO_TICKS(offlineQueue.empty() ? 1000 : OFFLINE_POLL_MS);
     if (xQueueReceive(cardQueue, &card, wait) == pdTRUE) {
       const bipcheck::Feedback feedback = handleRead(card);
       xQueueSend(resultQueue, &feedback, 0);
       continue;
     }
 
-    if (!warmedUp && wifiIsConnected()) {
-      api.warmUp();
-      warmedUp = true;
-    }
-    if (!offlineQueue.empty() && millis() - lastPostAtMs >= OFFLINE_RESEND_INTERVAL_MS) {
-      resendWaitMs = resendOldest() ? OFFLINE_RESEND_INTERVAL_MS : OFFLINE_RETRY_INTERVAL_MS;
+    keepConnectionReady();
+
+    const uint32_t now = millis();
+    if (!offlineQueue.empty() && now - lastPostAtMs >= OFFLINE_RESEND_INTERVAL_MS &&
+        now - lastResendAtMs >= resendWaitMs) {
+      resendWaitMs = resendOldest();
+      lastResendAtMs = millis();
     }
   }
 }
