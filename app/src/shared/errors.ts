@@ -21,14 +21,18 @@ const messagesByCode: Record<string, string> = {
   '42501': 'Você não tem permissão para fazer isso.',
   '23505': 'Já existe um cadastro com esses dados.',
   '23514': 'Algum campo está com um valor inválido.',
+  BC001: 'Você não pode mudar o seu próprio papel. Peça a outro dono da empresa.',
   P0002: 'Nenhuma conta encontrada com esse e-mail. A pessoa precisa criar a conta antes.',
   invalid_credentials: 'E-mail ou senha incorretos.',
 };
 
 type ValidationError = Error & { issues: { message: string }[] };
 
+// O zod/mini usa o nome com $ na frente
+const VALIDATION_ERROR_NAMES = ['ZodError', '$ZodError'];
+
 function isValidationError(error: unknown): error is ValidationError {
-  if (!(error instanceof Error) || error.name !== 'ZodError') return false;
+  if (!(error instanceof Error) || !VALIDATION_ERROR_NAMES.includes(error.name)) return false;
   const issues: unknown = (error as Partial<ValidationError>).issues;
   return Array.isArray(issues) && issues.length > 0;
 }
